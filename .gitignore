@@ -1,0 +1,11 @@
+# Freebuff metadata (do not commit)
+.freebuff/
+
+# Dependencies
+node_modules/
+
+# Local server / temp
+__pycache__/
+*.log
+.DS_Store
+Thumbs.db

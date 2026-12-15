@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <link rel="icon" href="data:," />
+    <meta name="description" content="A bouquet of glowing roses made from particles." />
+    <title>Send Them 💗</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body {
+        font-family: Didot, "Cormorant Garamond", Georgia, "Times New Roman", serif;
+        touch-action: none;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+      }
+      #stage canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #vignette {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(
+          60% 46% at 50% 47%,
+          rgba(0, 0, 0, 0) 30%,
+          rgba(0, 0, 0, 0.5) 74%,
+          rgba(0, 0, 0, 0.94) 100%
+        );
+      }
+      #title {
+        position: fixed;
+        left: 0;
+        right: 0;
+        top: calc(env(safe-area-inset-top, 0px) + 4vh);
+        text-align: center;
+        font-size: clamp(14px, 3.4vw, 21px);
+        font-weight: 400;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: #fbe9ee;
+        opacity: 0;
+        pointer-events: none;
+        text-shadow: 0 0 16px rgba(255, 130, 160, 0.6), 0 0 44px rgba(255, 60, 110, 0.4),
+          0 0 80px rgba(200, 20, 60, 0.35);
+        animation: title-in 3.2s ease 1s both;
+      }
+      @keyframes title-in {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+          letter-spacing: 0.3em;
+        }
+        to {
+          opacity: 0.94;
+          transform: translateY(0);
+          letter-spacing: 0.18em;
+        }
+      }
+      #fallback {
+        position: fixed;
+        inset: 0;
+        display: none;
+        place-items: center;
+        color: #f4dbe2;
+        font-size: 16px;
+        letter-spacing: 0.08em;
+        text-align: center;
+        padding: 2rem;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js",
+          "three/addons/": "./vendor/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="vignette"></div>
+    <h1 id="title">Send Them 💗</h1>
+    <div id="fallback">This experience needs WebGL.</div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
