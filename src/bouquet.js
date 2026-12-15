@@ -91,6 +91,16 @@ class Sink {
 // how far the corners of a petal stop short of its tip (0 = square edge)
 const PETAL_CUT = 0.22;
 
+const ROSE_LAYERS = [
+  // petals, base radius, base height, length, tilt(deg), bend, curl, half span, cup, edge, droop
+  { n: 3, r: 0.02, y: 0.52, len: 0.334, tilt: 2, bend: 0.45, curl: 0.3, span: 1.26, cup: 2.6, edge: 1.2, droop: 0.5 },
+  { n: 4, r: 0.04, y: 0.42, len: 0.444, tilt: 10, bend: 0.576, curl: 0.384, span: 0.94, cup: 2.6, edge: 1.1, droop: 0.5 },
+  { n: 5, r: 0.065, y: 0.32, len: 0.479, tilt: 20, bend: 0.68, curl: 0.454, span: 0.75, cup: 2.6, edge: 1.0, droop: 0.55 },
+  { n: 6, r: 0.085, y: 0.3, len: 0.5, tilt: 30, bend: 0.628, curl: 0.419, span: 0.63, cup: 2.6, edge: 0.9, droop: 0.6 },
+  { n: 6, r: 0.1, y: 0.24, len: 0.52, tilt: 42, bend: 0.576, curl: 0.384, span: 0.63, cup: 2.4, edge: 0.8, droop: 0.65 },
+  { n: 7, r: 0.11, y: 0.18, len: 0.54, tilt: 52, bend: 0.52, curl: 0.35, span: 0.56, cup: 2.2, edge: 0.7, droop: 0.7 },
+];
+
 const ROSE_TINTS = {
   deepRed: { base: '#2a0006', mid: '#900818', tip: '#e02848', rim: '#ff5878' },
   cream: { base: '#b8a090', mid: '#e8d8c8', tip: '#fff0e4', rim: '#fffaf4' },
@@ -167,116 +177,160 @@ function addRose(sink, cfg) {
   const cMid = new THREE.Color(palette.mid);
   const cTip = new THREE.Color(palette.tip);
   const cRim = new THREE.Color(palette.rim);
-  const cWhite = new THREE.Color('#fff4f0');
 
   const roseMat = new THREE.Matrix4().compose(pos, quat, new THREE.Vector3(scale, scale, scale));
+  const nMat = new THREE.Matrix3().getNormalMatrix(roseMat);
 
+  const layerCount = ROSE_LAYERS.length;
   const openPt = new THREE.Vector3();
   const closedPt = new THREE.Vector3();
   const col = new THREE.Color();
 
-  const shape = (u) => 0.18 + 0.82 * Math.sin(Math.PI * Math.pow(u, 0.7));
+  for (let li = 0; li < layerCount; li++) {
+    const L = ROSE_LAYERS[li];
+    // the outer whorls open first, the heart of the bud last
+    const bloomStart = clamp(0.1 + 0.5 * (1 - li / (layerCount - 1)), 0, 1);
+    const density = 1;
 
-  const rings = [
-    { n: 5, r: 1.0, tilt: 65, len: 0.52, wmax: 0.78, cup: 0.8, curl: 0.25, baseY: 0.0 },
-    { n: 5, r: 0.72, tilt: 45, len: 0.44, wmax: 0.58, cup: 0.65, curl: 0.2, baseY: 0.05 },
-    { n: 4, r: 0.45, tilt: 25, len: 0.34, wmax: 0.48, cup: 0.5, curl: 0.14, baseY: 0.1 },
-    { n: 3, r: 0.2, tilt: 5, len: 0.22, wmax: 0.38, cup: 0.35, curl: 0.08, baseY: 0.14 },
-  ];
+    for (let pi = 0; pi < L.n; pi++) {
+      const step = pi / L.n; // 0..1 around this whorl
+      const az = li * 1.17 + step * Math.PI * 2 + (rng() - 0.5) * 0.1;
 
-  const GRID = 40;
-  const numRings = rings.length;
+      const tilt = ((L.tilt + (rng() - 0.5) * 10) * Math.PI) / 180;
+      const openP = {
+        // stepped outward and upward petal by petal: a spiral, not a ring
+        r: L.r * (0.95 + rng() * 0.1) + step * 0.018,
+        y: L.y + (rng() - 0.5) * 0.02 + step * 0.016,
+        len: L.len * (0.94 + rng() * 0.12),
+        tilt,
+        bend: L.bend * (0.9 + rng() * 0.2),
+        curl: L.curl * (0.85 + rng() * 0.3),
+        span: L.span * (0.94 + rng() * 0.12),
+        cup: L.cup * (0.9 + rng() * 0.2),
+        edge: L.edge * (0.9 + rng() * 0.2),
+        droop: L.droop,
+        az,
+      };
+      // closed bud: petals stand up, wrap tight and sit against the axis
+      const closedP = {
+        r: openP.r * 0.35,
+        y: openP.y + 0.12,
+        len: openP.len * 0.8,
+        tilt: Math.min(openP.tilt, 0.12),
+        bend: openP.bend * 0.3,
+        curl: openP.curl * 0.4,
+        span: openP.span * 0.8,
+        cup: openP.cup * 1.3,
+        edge: openP.edge * 1.6,
+        droop: openP.droop * 0.3,
+        az,
+      };
 
-  for (let ri = 0; ri < numRings; ri++) {
-    const ring = rings[ri];
-    const tilt = (ring.tilt * Math.PI) / 180;
-    const bloomStart = clamp(0.1 + 0.55 * (ri / (numRings - 1)), 0, 1);
-    const pale = ri / (numRings - 1);
+      const nIn = Math.max(20, Math.round((200 + li * 10) * quality * density));
+      const nRim = Math.max(18, Math.round((36 + li * 4) * quality * density));
 
-    const rC = ring.r * 0.22;
-    const tiltC = tilt * 0.08;
-    const lenC = ring.len * 0.6;
-    const cupC = ring.cup * 1.6;
-    const curlC = ring.curl * 0.25;
-    const baseYC = ring.baseY + 0.1;
+      // petal body
+      for (let i = 0; i < nIn; i++) {
+        const u = 0.05 + Math.pow(rng(), 0.9) * 0.92;
+        const v = (rng() * 2 - 1) * 0.97;
 
-    for (let pi = 0; pi < ring.n; pi++) {
-      const az = (pi / ring.n) * Math.PI * 2 + (rng() - 0.5) * 0.06;
+        petalPoint(_pp, u, v, openP);
+        openPt.copy(_pp).applyMatrix4(roseMat);
 
-      const radial = new THREE.Vector3(Math.cos(az), 0, Math.sin(az));
-      const up = new THREE.Vector3(0, 1, 0);
-      const tangent = new THREE.Vector3(-Math.sin(az), 0, Math.cos(az));
-      const d = radial.clone().multiplyScalar(Math.sin(tilt)).add(up.clone().multiplyScalar(Math.cos(tilt)));
-      const wDir = new THREE.Vector3().crossVectors(tangent, d).normalize();
-      const normal = new THREE.Vector3().crossVectors(d, wDir).normalize();
+        petalPoint(_pp, u, v, closedP);
+        closedPt.copy(_pp).applyMatrix4(roseMat);
 
-      const base = radial.clone().multiplyScalar(ring.r).add(up.clone().multiplyScalar(ring.baseY));
-      const baseClosed = radial.clone().multiplyScalar(rC).add(up.clone().multiplyScalar(baseYC));
-      const dC = radial.clone().multiplyScalar(Math.sin(tiltC)).add(up.clone().multiplyScalar(Math.cos(tiltC)));
-      const wDirC = new THREE.Vector3().crossVectors(tangent, dC).normalize();
-      const normalC = new THREE.Vector3().crossVectors(dC, wDirC).normalize();
+        petalNormal(_nrm, u, v, openP).applyMatrix3(nMat).normalize();
+        const light = shadeNormal(_nrm, 1.0);
 
-      for (let iu = 0; iu <= GRID; iu++) {
-        const u = iu / GRID;
-        const hwShape = shape(u);
-        for (let iv = -GRID; iv <= GRID; iv++) {
-          const v = iv / GRID;
-          if (Math.abs(v) > hwShape) continue;
+        const tMid = smoothstep(0.02, 0.6, u);
+        const tTip = smoothstep(0.5, 1.0, u);
+        col.copy(cBase).lerp(cMid, tMid).lerp(cTip, tTip * 0.7);
+        col.lerp(cRim, 0.02 + 0.13 * Math.pow(Math.abs(v), 2.2));
+        col.lerp(cRim, _light.rim * 0.14);
+        // the claw of a petal sits deep in shadow: the gap between layers reads
+        const depth = 0.04 + 0.96 * smoothstep(0.05, 0.7, u);
+        const inner = 0.82 + 0.22 * (1 - li / (layerCount - 1));
+        col.multiplyScalar(0.62 * inner * light.diffuse * depth * (0.97 + rng() * 0.06));
 
-          const hw = ring.wmax * hwShape;
-          const x = v * hw;
-          const z = u * ring.len;
-          const cup = ring.cup * (v * v) * u * ring.len * 0.5;
-          const curl = ring.curl * (u * u) * (1 - v * v * 0.4) * ring.len * 1.0;
-          const yLocal = cup + curl;
+        sink.add(
+          openPt,
+          closedPt,
+          col,
+          (0.6 + rng() * 0.5) * (0.85 + li * 0.03),
+          start,
+          dur,
+          clamp(bloomStart + (rng() - 0.5) * 0.1, 0, 1),
+          rng() < 0.05 ? 0.5 : 0.04,
+          rng
+        );
+      }
 
-          openPt.copy(base)
-            .add(d.clone().multiplyScalar(z))
-            .add(wDir.clone().multiplyScalar(x))
-            .add(normal.clone().multiplyScalar(yLocal));
-          openPt.applyMatrix4(roseMat);
-
-          const xC = v * (ring.wmax * 0.6 * hwShape);
-          const zC = u * lenC;
-          const cupCv = cupC * (v * v) * u * lenC * 0.5;
-          const curlCv = curlC * (u * u) * (1 - v * v * 0.4) * lenC * 1.0;
-          const yLocalC = cupCv + curlCv;
-          closedPt.copy(baseClosed)
-            .add(dC.clone().multiplyScalar(zC))
-            .add(wDirC.clone().multiplyScalar(xC))
-            .add(normalC.clone().multiplyScalar(yLocalC));
-          closedPt.applyMatrix4(roseMat);
-
-          const tMid = smoothstep(0.0, 0.5, u);
-          const tTip = smoothstep(0.4, 1.0, u);
-          col.copy(cBase).lerp(cMid, tMid).lerp(cTip, tTip * 0.7);
-          if (pale > 0) col.lerp(cWhite, pale * 0.45);
-          const depth = 0.05 + 0.95 * smoothstep(0.0, 0.25, u);
-          col.multiplyScalar(depth);
-          col.multiplyScalar(0.92 + rng() * 0.16);
-
-          const edgeDist = 1 - Math.abs(v) / hwShape;
-          if (edgeDist < 0.08) {
-            col.lerp(cRim, 0.35);
-          }
-
-          const sz = (edgeDist < 0.08) ? 0.9 + rng() * 0.3 : 0.55 + rng() * 0.2;
-          sink.add(
-            openPt,
-            closedPt,
-            col,
-            sz,
-            start,
-            dur,
-            clamp(bloomStart + (rng() - 0.5) * 0.06, 0, 1),
-            0.05,
-            rng
-          );
+      // the rim of each petal: this is what makes the whorls readable
+      for (let i = 0; i < nRim; i++) {
+        const pick = rng();
+        let u;
+        let v;
+        let side = 1;
+        if (pick < 0.86) {
+          // top edge, two rows so the outline has some weight
+          u = rng() < 0.65 ? 0.982 - rng() * 0.018 : 0.93 - rng() * 0.03;
+          v = (rng() * 2 - 1) * 0.99;
+        } else {
+          // the side edges sit between two petals, so they stay in shadow
+          u = 0.3 + rng() * 0.66;
+          v = (pick < 0.93 ? 1 : -1) * (0.968 + rng() * 0.028);
+          side = 0.45;
         }
+
+        petalPoint(_pp, u, v, openP);
+        openPt.copy(_pp).applyMatrix4(roseMat);
+        petalPoint(_pp, u, v, closedP);
+        closedPt.copy(_pp).applyMatrix4(roseMat);
+
+        petalNormal(_nrm, u, v, openP).applyMatrix3(nMat).normalize();
+        const edge = shadeNormal(_nrm, 1.8);
+        col.copy(cMid).lerp(cTip, 0.75).lerp(cRim, 0.22 + rng() * 0.22);
+        // the inner whorls are packed tight, so they must stay dim or the
+        // centre of the rose burns out to white
+        const depthTone = 0.55 + 0.45 * (li / (layerCount - 1));
+        col.multiplyScalar(2.6 * side * depthTone * (0.7 + edge.rim * 0.9) * (0.55 + 0.6 * edge.diffuse));
+
+        sink.add(
+          openPt,
+          closedPt,
+          col,
+          1.5 + rng() * 1.1,
+          start,
+          dur,
+          clamp(bloomStart + (rng() - 0.5) * 0.08, 0, 1),
+          0.28,
+          rng
+        );
       }
     }
   }
+
+  // tight spiral core: the folded heart of the bud
+  const coreCount = Math.round(70 * quality);
+  for (let i = 0; i < coreCount; i++) {
+    const t = i / coreCount;
+    const ang = t * Math.PI * 8.5;
+    const rad = 0.006 + t * 0.045;
+    const h = 0.56 + t * 0.16 + Math.sin(ang * 1.7) * 0.008;
+    openPt.set(Math.cos(ang) * rad, h, Math.sin(ang) * rad);
+    openPt.applyMatrix4(roseMat);
+    closedPt.copy(openPt);
+    col.copy(cMid).lerp(cTip, 0.25 + t * 0.45).lerp(cRim, 0.12).multiplyScalar(0.2 + rng() * 0.12);
+    sink.add(openPt, closedPt, col, 0.8 + rng() * 0.5, start, dur, 0.55, 0.1, rng);
+  }
 }
+
+/* ------------------------------------------------------------------ */
+/* STEMS                                                               */
+/* ------------------------------------------------------------------ */
+
+
 function addStem(sink, cfg) {
   const { from, to, start, dur, rng, quality } = cfg;
   const radial = new THREE.Vector3(to.x, 0, to.z);
@@ -462,7 +516,7 @@ function addWrapPaper(sink, cfg) {
       p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
 
       col.copy(cPaper).lerp(cBlush, 0.25 + rng() * 0.35);
-      col.multiplyScalar(0.3 + rng() * 0.12); // ~1/3 of roses
+      col.multiplyScalar(0.4 + rng() * 0.15); // visible but soft
       sink.add(p, p, col, 0.7 + rng() * 0.4, start, dur, 0, 0.04, rng);
     }
 
@@ -478,7 +532,7 @@ function addWrapPaper(sink, cfg) {
       const y = sh.yTop + curve + (rng() - 0.5) * 0.02;
       const r = rAt(y) * (0.995 + rng() * 0.01);
       p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
-      col.copy(cEdge).multiplyScalar(0.6 + rng() * 0.2);
+      col.copy(cEdge).multiplyScalar(0.75 + rng() * 0.2);
       sink.add(p, p, col, 0.85 + rng() * 0.4, start, dur, 0, 0.1, rng);
     }
 
@@ -492,7 +546,7 @@ function addWrapPaper(sink, cfg) {
         const y = sh.yTop - frac * (sh.yTop - sh.yBot) * 0.85;
         const r = rAt(y) * (0.998 + (rng() - 0.5) * 0.004);
         p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
-        col.copy(cCrease).multiplyScalar(0.4 + (1 - frac) * 0.15);
+        col.copy(cCrease).multiplyScalar(0.5 + (1 - frac) * 0.15);
         sink.add(p, p, col, 0.65 + rng() * 0.3, start, dur, 0, 0.05, rng);
       }
     }
@@ -508,7 +562,7 @@ function addWrapPaper(sink, cfg) {
       const y = yBot + rng() * (yTop - yBot);
       const r = rAt(y) * 1.005;
       p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
-      col.copy(cPaper).multiplyScalar(0.2 + rng() * 0.1);
+      col.copy(cPaper).multiplyScalar(0.3 + rng() * 0.1);
       sink.add(p, p, col, 0.6 + rng() * 0.3, start, dur, 0, 0.04, rng);
     }
   });
