@@ -479,6 +479,102 @@ function addLeaf(sink, cfg) {
 }
 
 /* ------------------------------------------------------------------ */
+/* WRAPPING PAPER                                                      */
+/* A cone of soft dots: 4 overlapping sheets, lightest along the rim   */
+/* and the fold lines, dim overall so the roses stay the focus.        */
+/* ------------------------------------------------------------------ */
+
+function addWrapPaper(sink, cfg) {
+  const { start, dur, rng, quality } = cfg;
+  const cOff = new THREE.Color('#f2e6e0'); // warm off-white
+  const cBlush = new THREE.Color('#f4d8de'); // pale blush pink
+  const cRim = new THREE.Color('#fff4ee'); // bright rim
+  const cFold = new THREE.Color('#ffe9e2'); // fold line
+  const col = new THREE.Color();
+  const p = new THREE.Vector3();
+
+  // cone radii: narrow at the bottom (ribbon), wide and open at the top
+  const yBot = -1.0;
+  const yTop = 0.02;
+  const rBot = 0.26;
+  const rTop = 0.78;
+  const rAt = (y) => rBot + (rTop - rBot) * ((y - yBot) / (yTop - yBot));
+
+  // sheets: [phi0, phi1, yTop, yBot, openNotch]
+  // back sheet rises higher; front sheet is lower and slightly open
+  const sheets = [
+    { a0: 1.9, a1: 4.4, yTop: 0.06, yBot: -0.95, notch: 0 }, // back
+    { a0: 0.9, a1: 2.3, yTop: -0.12, yBot: -0.95, notch: 0 }, // left
+    { a0: 4.0, a1: 5.4, yTop: -0.12, yBot: -0.95, notch: 0 }, // right
+    { a0: -0.65, a1: 0.65, yTop: -0.3, yBot: -0.95, notch: 1 }, // front, open
+  ];
+
+  const sampleSheet = (sh) => {
+    const nBody = Math.round(520 * quality);
+    for (let i = 0; i < nBody; i++) {
+      let phi = sh.a0 + rng() * (sh.a1 - sh.a0);
+      // front sheet: a V-notch open at the centre
+      if (sh.notch) {
+        const c = (sh.a0 + sh.a1) / 2;
+        if (Math.abs(phi - c) < 0.18 && rng() < 0.7) continue;
+      }
+      const y = sh.yBot + rng() * (sh.yTop - sh.yBot);
+      const r = rAt(y) * (0.985 + rng() * 0.03);
+      p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
+
+      // colour: off-white -> blush, dim overall
+      col.copy(cOff).lerp(cBlush, 0.35 + rng() * 0.4);
+      col.multiplyScalar(0.55 + rng() * 0.2);
+      sink.add(p, p, col, 0.85 + rng() * 0.5, start, dur, 0, 0.06, rng);
+    }
+
+    // top rim: brighter, denser dots
+    const nRim = Math.round(140 * quality);
+    for (let i = 0; i < nRim; i++) {
+      let phi = sh.a0 + rng() * (sh.a1 - sh.a0);
+      if (sh.notch && Math.abs(phi - (sh.a0 + sh.a1) / 2) < 0.18 && rng() < 0.6) continue;
+      const y = sh.yTop + (rng() - 0.5) * 0.03;
+      const r = rAt(y) * (0.99 + rng() * 0.02);
+      p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
+      col.copy(cRim).multiplyScalar(1.0 + rng() * 0.4);
+      sink.add(p, p, col, 0.95 + rng() * 0.5, start, dur, 0, 0.12, rng);
+    }
+
+    // fold lines: a few short creases running down from the rim
+    const nFolds = sh.notch ? 1 : 2;
+    for (let f = 0; f < nFolds; f++) {
+      const phi0 = sh.a0 + (f + 0.5) * ((sh.a1 - sh.a0) / (nFolds + 1)) + (rng() - 0.5) * 0.12;
+      const nCrease = Math.round(26 * quality);
+      for (let i = 0; i < nCrease; i++) {
+        const frac = i / nCrease;
+        const y = sh.yTop - frac * (sh.yTop - sh.yBot) * 0.7;
+        const phi = phi0 + Math.sin(frac * Math.PI) * 0.06;
+        const r = rAt(y) * (0.995 + (rng() - 0.5) * 0.01);
+        p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
+        col.copy(cFold).multiplyScalar(0.8 + (1 - frac) * 0.3);
+        sink.add(p, p, col, 0.85 + rng() * 0.4, start, dur, 0, 0.08, rng);
+      }
+    }
+  };
+
+  sheets.forEach(sampleSheet);
+
+  // edges where sheets cross: a few sparse, dim dots (not full lines,
+  // so they do not form a grid artifact)
+  const seams = [1.9, 4.4, 0.9, 2.3, 4.0, 5.4];
+  seams.forEach((phi) => {
+    const n = Math.round(8 * quality);
+    for (let i = 0; i < n; i++) {
+      const y = -0.95 + rng() * 1.0;
+      const r = rAt(y) * 1.005;
+      p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
+      col.copy(cRim).multiplyScalar(0.4 + rng() * 0.15);
+      sink.add(p, p, col, 0.7 + rng() * 0.3, start, dur, 0, 0.05, rng);
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* GOLDEN WRAP + BOW                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -568,13 +664,11 @@ function addWrap(sink, cfg) {
 
 // a compact dome: the flowers overlap so the bunch reads as one mass
 const FLOWERS = [
-  { p: [0.0, 1.02, 0.2], s: 0.56, az: 0.4, tint: 'red' }, // the central rose
-  { p: [-0.62, 0.84, 0.26], s: 0.45, az: -0.72, tint: 'deepPink' },
-  { p: [0.64, 0.86, 0.22], s: 0.45, az: 0.92, tint: 'crimson' },
-  { p: [-0.66, 0.56, -0.22], s: 0.4, az: -2.2, tint: 'crimson' },
-  { p: [0.68, 0.58, -0.18], s: 0.4, az: 1.8, tint: 'pink' },
-  { p: [-0.06, 1.44, -0.2], s: 0.38, az: 2.0, tint: 'pink' },
-  { p: [0.08, 0.7, 0.48], s: 0.42, az: -1.0, tint: 'red' },
+  { p: [0.0, 1.02, 0.2], s: 0.66, az: 0.4, tint: 'red' }, // the central rose (big)
+  { p: [-0.62, 0.84, 0.26], s: 0.53, az: -0.72, tint: 'deepPink' }, // side
+  { p: [0.64, 0.86, 0.22], s: 0.53, az: 0.92, tint: 'crimson' }, // side
+  { p: [-0.5, 0.62, -0.28], s: 0.47, az: -2.0, tint: 'crimson' }, // behind
+  { p: [0.52, 0.64, -0.26], s: 0.47, az: 1.85, tint: 'pink' }, // behind
 ];
 
 /** Direction each flower head faces: mostly at the viewer, tilted outward. */
@@ -656,6 +750,9 @@ export function buildBouquet(quality = 1) {
       bloom: 0,
     });
   }
+
+  // 2b. wrapping paper around the stems, before the roses bloom
+  addWrapPaper(sink, { start: 0.0, dur: 0.2, rng, quality });
 
   // 3. roses
   FLOWERS.forEach((f, i) => {
