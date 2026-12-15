@@ -427,6 +427,7 @@ function frame(now) {
     );
   }
 
+  updateLyrics();
   composer.render();
 }
 
@@ -532,3 +533,161 @@ window.addEventListener('pagehide', dispose, { once: true });
 
 // small hook so the page can be torn down by hand or by a test
 window.bouquet = { dispose, particles: data.count };
+
+/* ------------------------------------------------------------------ */
+/* Lyrics from assets/snowman.srt                                      */
+/* ------------------------------------------------------------------ */
+
+const lyricsEl = document.getElementById('lyrics');
+let lyricsCues = [];
+let currentCueIdx = -1;
+let currentLine = null;
+
+function parseTimeSrt(s) {
+  const m = s.match(/(\d{2}):(\d{2}):(\d{2})[.,](\d{3})/);
+  if (!m) return 0;
+  return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / 1000;
+}
+
+function parseSRT(text) {
+  const cues = [];
+  const blocks = text.trim().split(/\n\s*\n/);
+  for (const block of blocks) {
+    const lines = block.trim().split('\n');
+    let ti = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].includes('-->')) { ti = i; break; }
+    }
+    if (ti < 0) continue;
+    const arrow = lines[ti].split('-->');
+    if (arrow.length < 2) continue;
+    const start = parseTimeSrt(arrow[0]);
+    const end = parseTimeSrt(arrow[1]);
+    if (!(end > start)) continue;
+    const txt = lines.slice(ti + 1).join(' ').replace(/\[[^\]]*\]/g, '').trim();
+    if (!txt) continue;
+    const words = txt.split(/\s+/);
+    let wordTimes;
+    if (words.length === 1) wordTimes = [start];
+    else wordTimes = words.map((w, i) => start + (i * (end - start)) / (words.length - 1));
+    cues.push({ start, end, text: txt, words, wordTimes });
+  }
+  return cues;
+}
+
+function parseVTT(text) {
+  // strip header
+  const body = text.replace(/^WEBVTT[^\n]*\n/, '');
+  return parseSRT(body);
+}
+
+function parseLRC(text) {
+  const cues = [];
+  const lines = text.split('\n');
+  const parsed = [];
+  for (const line of lines) {
+    const m = line.match(/\[(\d{2}):(\d{2})\.(\d{2,3})\]\s*(.*)/);
+    if (!m) continue;
+    const t = (+m[1]) * 60 + (+m[2]) + (+m[3]) / (m[3].length === 2 ? 100 : 1000);
+    const txt = m[4].trim();
+    if (!txt) continue;
+    parsed.push({ t, txt });
+  }
+  parsed.sort((a, b) => a.t - b.t);
+  for (let i = 0; i < parsed.length; i++) {
+    const start = parsed[i].t;
+    const end = i + 1 < parsed.length ? parsed[i + 1].t : start + 3;
+    const txt = parsed[i].txt.replace(/\[[^\]]*\]/g, '').trim();
+    if (!txt) continue;
+    const words = txt.split(/\s+/);
+    let wordTimes;
+    if (words.length === 1) wordTimes = [start];
+    else wordTimes = words.map((w, j) => start + (j * (end - start)) / (words.length - 1));
+    cues.push({ start, end, text: txt, words, wordTimes });
+  }
+  return cues;
+}
+
+function parseLyrics(text) {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('WEBVTT')) return parseVTT(trimmed);
+  if (/\[\d{2}:\d{2}\.\d{2,3}\]/.test(trimmed)) return parseLRC(trimmed);
+  return parseSRT(trimmed);
+}
+
+function loadLyrics() {
+  fetch('assets/snowman.srt')
+    .then(function (r) {
+      if (!r.ok) throw new Error('no file');
+      return r.text();
+    })
+    .then(function (text) {
+      try {
+        lyricsCues = parseLyrics(text);
+      } catch (e) {
+        lyricsCues = [];
+      }
+    })
+    .catch(function () {
+      lyricsCues = [];
+    });
+}
+
+function fadeOutCurrent() {
+  if (!currentLine) return;
+  const l = currentLine;
+  l.classList.add('fading');
+  setTimeout(function () { if (l.parentNode) l.parentNode.removeChild(l); }, 520);
+  currentLine = null;
+}
+
+function showCue(cue, idx) {
+  if (currentLine) {
+    const prev = currentLine;
+    prev.classList.add('fading');
+    setTimeout(function () { if (prev.parentNode) prev.parentNode.removeChild(prev); }, 520);
+  }
+  const line = document.createElement('div');
+  line.className = 'lyrics-line';
+  cue.words.forEach(function (w, i) {
+    const span = document.createElement('span');
+    span.className = 'lyric-word';
+    span.textContent = w;
+    line.appendChild(span);
+    if (i < cue.words.length - 1) line.appendChild(document.createTextNode(' '));
+  });
+  if (lyricsEl) lyricsEl.appendChild(line);
+  currentLine = line;
+  currentCueIdx = idx;
+}
+
+function updateWords(cue, t, line) {
+  const spans = line.querySelectorAll('.lyric-word');
+  spans.forEach(function (span, i) {
+    const wt = cue.wordTimes[i];
+    if (t >= wt) span.classList.add('landed');
+    else span.classList.remove('landed');
+  });
+}
+
+function updateLyrics() {
+  if (!started || !audio || lyricsCues.length === 0 || !lyricsEl) return;
+  const t = audio.currentTime;
+  let idx = -1;
+  for (let i = 0; i < lyricsCues.length; i++) {
+    if (t >= lyricsCues[i].start && t < lyricsCues[i].end) { idx = i; break; }
+  }
+  if (idx === -1) {
+    if (currentLine) fadeOutCurrent();
+    currentCueIdx = -1;
+    return;
+  }
+  if (currentCueIdx === idx && currentLine) {
+    updateWords(lyricsCues[idx], t, currentLine);
+    return;
+  }
+  showCue(lyricsCues[idx], idx);
+  if (currentLine) updateWords(lyricsCues[idx], t, currentLine);
+}
+
+loadLyrics();

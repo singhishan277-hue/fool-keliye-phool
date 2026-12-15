@@ -142,6 +142,54 @@
       }
       #sound-toggle:hover { opacity: 0.85; }
       #sound-toggle svg { width: 18px; height: 18px; }
+      #lyrics {
+        position: fixed;
+        top: 50%;
+        right: 4%;
+        transform: translateY(-50%);
+        width: 26%;
+        max-width: 340px;
+        z-index: 6;
+        pointer-events: none;
+        font-family: Didot, "Cormorant Garamond", Georgia, "Times New Roman", serif;
+        font-style: italic;
+        font-weight: 300;
+        font-size: clamp(13px, 1.5vw, 18px);
+        line-height: 1.55;
+        color: #fbe9ee;
+        text-align: right;
+        text-shadow: 0 0 12px rgba(255, 180, 200, 0.35);
+      }
+      #lyrics .lyrics-line {
+        opacity: 1;
+        transition: opacity 0.5s ease;
+      }
+      #lyrics .lyrics-line.fading {
+        opacity: 0;
+      }
+      #lyrics .lyric-word {
+        display: inline-block;
+        opacity: 0.35;
+        transform: translateY(6px);
+        transition: opacity 0.4s ease, transform 0.4s ease, color 0.4s ease;
+        color: rgba(232, 216, 200, 0.55);
+      }
+      #lyrics .lyric-word.landed {
+        opacity: 1;
+        transform: translateY(0);
+        color: #fbe9ee;
+      }
+      @media (max-width: 720px) {
+        #lyrics {
+          top: auto;
+          bottom: 9vh;
+          right: 50%;
+          transform: translateX(50%);
+          width: 88%;
+          text-align: center;
+          font-size: clamp(12px, 3.2vw, 15px);
+        }
+      }
     </style>
     <script type="importmap">
       {
@@ -155,6 +203,7 @@
   <body>
     <div id="stage"></div>
     <div id="vignette"></div>
+    <div id="lyrics"></div>
     <h1 id="title">Send Them 💗</h1>
     <div id="fallback">This experience needs WebGL.</div>
     <audio id="bgm" src="assets/snowman.mp3" loop preload="auto"></audio>
