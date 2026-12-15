@@ -91,20 +91,6 @@ class Sink {
 // how far the corners of a petal stop short of its tip (0 = square edge)
 const PETAL_CUT = 0.22;
 
-// Five whorls, each ringed above and outside the one before it. Inside a whorl
-// the petals are stepped outward and upward one by one, so their rims form a
-// spiral of arcs instead of one closed ring - that is what the eye reads as a
-// rose. The petals of a whorl overlap their neighbours, so no light leaks in.
-const ROSE_LAYERS = [
-  // petals, base radius, base height, length, tilt(deg), bend, curl, half span, cup, edge, droop
-  { n: 3, r: 0.02, y: 0.52, len: 0.334, tilt: 2, bend: 0.45, curl: 0.3, span: 1.26, cup: 2.6, edge: 1.2, droop: 0.5 },
-  { n: 4, r: 0.04, y: 0.42, len: 0.444, tilt: 10, bend: 0.576, curl: 0.384, span: 0.94, cup: 2.6, edge: 1.1, droop: 0.5 },
-  { n: 5, r: 0.065, y: 0.32, len: 0.479, tilt: 20, bend: 0.68, curl: 0.454, span: 0.75, cup: 2.6, edge: 1.0, droop: 0.55 },
-  { n: 6, r: 0.085, y: 0.3, len: 0.5, tilt: 30, bend: 0.628, curl: 0.419, span: 0.63, cup: 2.6, edge: 0.9, droop: 0.6 },
-  { n: 6, r: 0.1, y: 0.24, len: 0.52, tilt: 42, bend: 0.576, curl: 0.384, span: 0.63, cup: 2.4, edge: 0.8, droop: 0.65 },
-  { n: 7, r: 0.11, y: 0.18, len: 0.54, tilt: 52, bend: 0.52, curl: 0.35, span: 0.56, cup: 2.2, edge: 0.7, droop: 0.7 },
-];
-
 const ROSE_TINTS = {
   red: { base: '#4d0208', mid: '#c00f24', tip: '#ff2f47', rim: '#ff6b80' },
   crimson: { base: '#43010a', mid: '#a80a22', tip: '#f02545', rim: '#ff5f79' },
@@ -180,152 +166,172 @@ function addRose(sink, cfg) {
   const cMid = new THREE.Color(palette.mid);
   const cTip = new THREE.Color(palette.tip);
   const cRim = new THREE.Color(palette.rim);
+  // paler shades for the inner petals and the heart of the bud
+  const cPale = cMid.clone().lerp(cRim, 0.55);
+  const cHeart = cRim.clone().lerp(new THREE.Color('#fff0f4'), 0.55);
 
   const roseMat = new THREE.Matrix4().compose(pos, quat, new THREE.Vector3(scale, scale, scale));
   const nMat = new THREE.Matrix3().getNormalMatrix(roseMat);
 
-  const layerCount = ROSE_LAYERS.length;
   const openPt = new THREE.Vector3();
   const closedPt = new THREE.Vector3();
   const col = new THREE.Color();
 
-  for (let li = 0; li < layerCount; li++) {
-    const L = ROSE_LAYERS[li];
-    // the outer whorls open first, the heart of the bud last
-    const bloomStart = clamp(0.1 + 0.5 * (1 - li / (layerCount - 1)), 0, 1);
-    const density = 1;
+  // helper: one petal as a curved shell, with a rounded rim and a curled tip
+  const addOnePetal = (P, whorlIdx, totalWhorls, mode) => {
+    // outer whorls open first, the heart last
+    const bloomStart = clamp(0.12 + 0.5 * (whorlIdx / (totalWhorls - 1)), 0, 1);
+    const innerFactor = 1 - whorlIdx / (totalWhorls - 1); // 1 outer .. 0 inner
 
-    for (let pi = 0; pi < L.n; pi++) {
-      const step = pi / L.n; // 0..1 around this whorl
-      const az = li * 1.17 + step * Math.PI * 2 + (rng() - 0.5) * 0.1;
+    const nIn = Math.max(20, Math.round((36 + whorlIdx * 3) * quality));
+    const nRim = Math.max(12, Math.round((16 + whorlIdx * 2) * quality));
 
-      const tilt = ((L.tilt + (rng() - 0.5) * 10) * Math.PI) / 180;
-      const openP = {
-        // stepped outward and upward petal by petal: a spiral, not a ring
-        r: L.r * (0.95 + rng() * 0.1) + step * 0.018,
-        y: L.y + (rng() - 0.5) * 0.02 + step * 0.016,
-        len: L.len * (0.94 + rng() * 0.12),
-        tilt,
-        bend: L.bend * (0.9 + rng() * 0.2),
-        curl: L.curl * (0.85 + rng() * 0.3),
-        span: L.span * (0.94 + rng() * 0.12),
-        cup: L.cup * (0.9 + rng() * 0.2),
-        edge: L.edge * (0.9 + rng() * 0.2),
-        droop: L.droop,
-        az,
-      };
-      // closed bud: petals stand up, wrap tight and sit against the axis
-      const closedP = {
-        r: openP.r * 0.35,
-        y: openP.y + 0.12,
-        len: openP.len * 0.8,
-        tilt: Math.min(openP.tilt, 0.12),
-        bend: openP.bend * 0.3,
-        curl: openP.curl * 0.4,
-        span: openP.span * 0.8,
-        cup: openP.cup * 1.3,
-        edge: openP.edge * 1.6,
-        droop: openP.droop * 0.3,
-        az,
-      };
+    // body
+    for (let i = 0; i < nIn; i++) {
+      const u = 0.04 + Math.pow(rng(), 0.9) * 0.93;
+      const v = (rng() * 2 - 1) * 0.96;
 
-      const nIn = Math.max(20, Math.round((200 + li * 10) * quality * density));
-      const nRim = Math.max(18, Math.round((36 + li * 4) * quality * density));
+      petalPoint(_pp, u, v, P.open);
+      openPt.copy(_pp).applyMatrix4(roseMat);
+      petalPoint(_pp, u, v, P.closed);
+      closedPt.copy(_pp).applyMatrix4(roseMat);
 
-      // petal body
-      for (let i = 0; i < nIn; i++) {
-        const u = 0.05 + Math.pow(rng(), 0.9) * 0.92;
-        const v = (rng() * 2 - 1) * 0.97;
+      petalNormal(_nrm, u, v, P.open).applyMatrix3(nMat).normalize();
+      const light = shadeNormal(_nrm, 1.0);
 
-        petalPoint(_pp, u, v, openP);
-        openPt.copy(_pp).applyMatrix4(roseMat);
+      let baseC, midC, tipC, rimC;
+      if (mode === 'outer') { baseC = cBase; midC = cMid; tipC = cTip; rimC = cRim; }
+      else if (mode === 'middle') { baseC = cMid; midC = cTip; tipC = cPale; rimC = cRim; }
+      else { baseC = cPale; midC = cTip; tipC = cHeart; rimC = cRim; }
 
-        petalPoint(_pp, u, v, closedP);
-        closedPt.copy(_pp).applyMatrix4(roseMat);
+      const tMid = smoothstep(0.03, 0.55, u);
+      const tTip = smoothstep(0.45, 1.0, u);
+      col.copy(baseC).lerp(midC, tMid).lerp(tipC, tTip * 0.65);
+      col.lerp(rimC, 0.02 + 0.11 * Math.pow(Math.abs(v), 2.4));
+      col.lerp(rimC, _light.rim * 0.12);
+      // the base of a petal sits in shadow, so the gaps between petals read dark
+      const depth = 0.05 + 0.95 * smoothstep(0.04, 0.62, u);
+      const tone = mode === 'outer' ? 1.0 : mode === 'middle' ? 0.92 : 0.78;
+      col.multiplyScalar(tone * light.diffuse * depth * (0.96 + rng() * 0.08));
 
-        petalNormal(_nrm, u, v, openP).applyMatrix3(nMat).normalize();
-        const light = shadeNormal(_nrm, 1.0);
-
-        const tMid = smoothstep(0.02, 0.6, u);
-        const tTip = smoothstep(0.5, 1.0, u);
-        col.copy(cBase).lerp(cMid, tMid).lerp(cTip, tTip * 0.7);
-        col.lerp(cRim, 0.02 + 0.13 * Math.pow(Math.abs(v), 2.2));
-        col.lerp(cRim, _light.rim * 0.14);
-        // the claw of a petal sits deep in shadow: the gap between layers reads
-        const depth = 0.04 + 0.96 * smoothstep(0.05, 0.7, u);
-        const inner = 0.82 + 0.22 * (1 - li / (layerCount - 1));
-        col.multiplyScalar(0.62 * inner * light.diffuse * depth * (0.97 + rng() * 0.06));
-
-        sink.add(
-          openPt,
-          closedPt,
-          col,
-          (0.6 + rng() * 0.5) * (0.85 + li * 0.03),
-          start,
-          dur,
-          clamp(bloomStart + (rng() - 0.5) * 0.1, 0, 1),
-          rng() < 0.05 ? 0.5 : 0.04,
-          rng
-        );
-      }
-
-      // the rim of each petal: this is what makes the whorls readable
-      for (let i = 0; i < nRim; i++) {
-        const pick = rng();
-        let u;
-        let v;
-        let side = 1;
-        if (pick < 0.86) {
-          // top edge, two rows so the outline has some weight
-          u = rng() < 0.65 ? 0.982 - rng() * 0.018 : 0.93 - rng() * 0.03;
-          v = (rng() * 2 - 1) * 0.99;
-        } else {
-          // the side edges sit between two petals, so they stay in shadow
-          u = 0.3 + rng() * 0.66;
-          v = (pick < 0.93 ? 1 : -1) * (0.968 + rng() * 0.028);
-          side = 0.45;
-        }
-
-        petalPoint(_pp, u, v, openP);
-        openPt.copy(_pp).applyMatrix4(roseMat);
-        petalPoint(_pp, u, v, closedP);
-        closedPt.copy(_pp).applyMatrix4(roseMat);
-
-        petalNormal(_nrm, u, v, openP).applyMatrix3(nMat).normalize();
-        const edge = shadeNormal(_nrm, 1.8);
-        col.copy(cMid).lerp(cTip, 0.75).lerp(cRim, 0.22 + rng() * 0.22);
-        // the inner whorls are packed tight, so they must stay dim or the
-        // centre of the rose burns out to white
-        const depthTone = 0.55 + 0.45 * (li / (layerCount - 1));
-        col.multiplyScalar(2.6 * side * depthTone * (0.7 + edge.rim * 0.9) * (0.55 + 0.6 * edge.diffuse));
-
-        sink.add(
-          openPt,
-          closedPt,
-          col,
-          1.5 + rng() * 1.1,
-          start,
-          dur,
-          clamp(bloomStart + (rng() - 0.5) * 0.08, 0, 1),
-          0.28,
-          rng
-        );
-      }
+      sink.add(
+        openPt,
+        closedPt,
+        col,
+        (0.42 + rng() * 0.32) * (0.9 + whorlIdx * 0.04),
+        start,
+        dur,
+        clamp(bloomStart + (rng() - 0.5) * 0.08, 0, 1),
+        rng() < 0.06 ? 0.45 : 0.04,
+        rng
+      );
     }
+
+    // rim: the outline that makes each petal readable
+    for (let i = 0; i < nRim; i++) {
+      const pick = rng();
+      let u, v, side = 1;
+      if (pick < 0.84) {
+        u = rng() < 0.6 ? 0.985 - rng() * 0.015 : 0.92 - rng() * 0.04;
+        v = (rng() * 2 - 1) * 0.985;
+      } else {
+        u = 0.25 + rng() * 0.7;
+        v = (pick < 0.92 ? 1 : -1) * (0.965 + rng() * 0.03);
+        side = 0.4;
+      }
+
+      petalPoint(_pp, u, v, P.open);
+      openPt.copy(_pp).applyMatrix4(roseMat);
+      petalPoint(_pp, u, v, P.closed);
+      closedPt.copy(_pp).applyMatrix4(roseMat);
+
+      petalNormal(_nrm, u, v, P.open).applyMatrix3(nMat).normalize();
+      const edge = shadeNormal(_nrm, 1.6);
+
+      let rimC = mode === 'inner' ? cHeart : cRim;
+      col.copy(cMid).lerp(cTip, 0.6).lerp(rimC, 0.45 + rng() * 0.25).lerp(new THREE.Color('#fff0f4'), 0.18);
+      const depthTone = 0.5 + 0.5 * innerFactor;
+      col.multiplyScalar(2.4 * side * depthTone * (0.65 + edge.rim * 0.85) * (0.5 + 0.55 * edge.diffuse));
+
+      sink.add(
+        openPt,
+        closedPt,
+        col,
+        1.05 + rng() * 0.7,
+        start,
+        dur,
+        clamp(bloomStart + (rng() - 0.5) * 0.06, 0, 1),
+        0.26,
+        rng
+      );
+    }
+  };
+
+  const makePetal = (az, cfg) => {
+    const tilt = ((cfg.tilt + (rng() - 0.5) * 8) * Math.PI) / 180;
+    const open = {
+      r: cfg.r * (0.95 + rng() * 0.1),
+      y: cfg.y + (rng() - 0.5) * 0.02,
+      len: cfg.len * (0.94 + rng() * 0.12),
+      tilt,
+      bend: cfg.bend * (0.9 + rng() * 0.2),
+      curl: cfg.curl * (0.85 + rng() * 0.3),
+      span: cfg.span * (0.94 + rng() * 0.12),
+      cup: cfg.cup * (0.9 + rng() * 0.2),
+      edge: cfg.edge * (0.9 + rng() * 0.2),
+      droop: cfg.droop,
+      az,
+    };
+    const closed = {
+      r: open.r * 0.32,
+      y: open.y + 0.11,
+      len: open.len * 0.78,
+      tilt: Math.min(open.tilt, 0.1),
+      bend: open.bend * 0.28,
+      curl: open.curl * 0.35,
+      span: open.span * 0.78,
+      cup: open.cup * 1.25,
+      edge: open.edge * 1.5,
+      droop: open.droop * 0.3,
+      az,
+    };
+    return { open, closed };
+  };
+
+  // outer whorl: 6 wide, cupped petals that curl outward
+  const outerN = 5;
+  for (let pi = 0; pi < outerN; pi++) {
+    const az = (pi / outerN) * Math.PI * 2 + (rng() - 0.5) * 0.18;
+    const P = makePetal(az, { r: 0.11, y: 0.2, len: 0.5, tilt: 42, bend: 0.46, curl: 0.48, span: 0.78, cup: 2.0, edge: 0.85, droop: 0.6 });
+    addOnePetal(P, 0, 3, 'outer');
+  }
+  // middle whorl: 5 smaller petals that curl inward
+  const midN = 5;
+  for (let pi = 0; pi < midN; pi++) {
+    const az = (pi / midN) * Math.PI * 2 + Math.PI / midN + (rng() - 0.5) * 0.16;
+    const P = makePetal(az, { r: 0.06, y: 0.33, len: 0.4, tilt: 22, bend: 0.55, curl: 0.34, span: 0.62, cup: 2.3, edge: 0.9, droop: 0.5 });
+    addOnePetal(P, 1, 3, 'middle');
+  }
+  // inner bud: 4 tiny petals, very pale
+  const innerN = 3;
+  for (let pi = 0; pi < innerN; pi++) {
+    const az = (pi / innerN) * Math.PI * 2 + (rng() - 0.5) * 0.2;
+    const P = makePetal(az, { r: 0.025, y: 0.44, len: 0.26, tilt: 8, bend: 0.6, curl: 0.25, span: 0.5, cup: 2.5, edge: 1.0, droop: 0.35 });
+    addOnePetal(P, 2, 3, 'inner');
   }
 
-  // tight spiral core: the folded heart of the bud
-  const coreCount = Math.round(70 * quality);
+  // tight spiral heart: a small, pale centre
+  const coreCount = Math.round(22 * quality);
   for (let i = 0; i < coreCount; i++) {
     const t = i / coreCount;
-    const ang = t * Math.PI * 8.5;
-    const rad = 0.006 + t * 0.045;
-    const h = 0.56 + t * 0.16 + Math.sin(ang * 1.7) * 0.008;
+    const ang = t * Math.PI * 6;
+    const rad = 0.004 + t * 0.032;
+    const h = 0.5 + t * 0.1 + Math.sin(ang * 1.5) * 0.006;
     openPt.set(Math.cos(ang) * rad, h, Math.sin(ang) * rad);
     openPt.applyMatrix4(roseMat);
     closedPt.copy(openPt);
-    col.copy(cMid).lerp(cTip, 0.25 + t * 0.45).lerp(cRim, 0.12).multiplyScalar(0.2 + rng() * 0.12);
-    sink.add(openPt, closedPt, col, 0.8 + rng() * 0.5, start, dur, 0.55, 0.1, rng);
+    col.copy(cHeart).multiplyScalar(0.35 + rng() * 0.15);
+    sink.add(openPt, closedPt, col, 0.7 + rng() * 0.4, start, dur, 0.6, 0.08, rng);
   }
 }
 
@@ -394,11 +400,14 @@ function leafMatrix(origin, dir, roll, scale) {
   return _leafTmp;
 }
 
-/** leaf in local space: x along the leaf 0..1, z across, y thickness */
+/** leaf in local space: x along the leaf 0..1, z across, y thickness.
+ *  Pointed oval with a slightly serrated edge and a midrib ridge. */
 function leafPoint(out, u, v, P) {
-  const half = P.width * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.62)), 0.95);
+  const base = Math.pow(u, 0.42) * Math.pow(1 - u, 0.32);
+  const serr = 1 + 0.08 * Math.sin(u * Math.PI * 11);
+  const half = P.width * base * serr;
   const sag = -P.sag * u * u;
-  const fold = P.fold * Math.abs(v) * (0.2 + 0.8 * u);
+  const fold = P.fold * Math.abs(v) * (0.15 + 0.85 * u);
   return out.set(u * P.len, sag + fold, v * half);
 }
 
@@ -417,7 +426,7 @@ function leafNormal(out, u, v, P) {
 
 function addLeaf(sink, cfg) {
   const { origin, dir, roll, size, start, dur, rng, quality, palette, bloom } = cfg;
-  const P = { len: 1, width: 0.33, sag: 0.2, fold: 0.13 };
+  const P = { len: 1, width: 0.34, sag: 0.16, fold: 0.12 };
   const m = leafMatrix(origin, dir, roll, size).clone();
   const nMat = new THREE.Matrix3().getNormalMatrix(m);
 
@@ -427,52 +436,45 @@ function addLeaf(sink, cfg) {
   const col = new THREE.Color();
   const openPt = new THREE.Vector3();
 
-  const nIn = Math.round(190 * quality);
+  // a few leaves are darker on the back
+  const back = rng() < 0.35;
+
+  const nIn = Math.round(110 * quality);
   for (let i = 0; i < nIn; i++) {
-    const u = 0.03 + Math.pow(rng(), 0.85) * 0.96;
-    const v = (rng() * 2 - 1) * 0.95;
+    const u = 0.04 + Math.pow(rng(), 0.8) * 0.94;
+    const v = (rng() * 2 - 1) * 0.94;
     leafPoint(openPt, u, v, P);
     leafNormal(_nrm, u, v, P).applyMatrix3(nMat).normalize();
-    const light = shadeNormal(_nrm, 1.0);
-    openPt.x += (rng() - 0.5) * 0.01;
-    openPt.y += (rng() - 0.5) * 0.01;
+    const light = shadeNormal(_nrm, 0.9);
     openPt.applyMatrix4(m);
-    col.copy(cDark).lerp(cMid, 0.35 + 0.5 * Math.pow(u, 0.7));
-    col.lerp(cLight, 0.4 * Math.pow(Math.abs(v), 2.2) * u + (rng() < 0.07 ? 0.3 : 0));
-    col.lerp(cLight, _light.rim * 0.35);
-    col.multiplyScalar((0.32 + 0.58 * light.diffuse) * (0.85 + rng() * 0.3));
-    sink.add(openPt, openPt, col, 0.8 + rng() * 0.5, start, dur, bloom, 0.05, rng);
+    col.copy(cDark).lerp(cMid, 0.3 + 0.55 * Math.pow(u, 0.7));
+    col.lerp(cLight, 0.35 * Math.pow(Math.abs(v), 2.6) * u);
+    col.lerp(cLight, _light.rim * 0.3);
+    let mult = (0.3 + 0.62 * light.diffuse) * (0.9 + rng() * 0.2);
+    if (back) mult *= 0.62;
+    col.multiplyScalar(mult);
+    sink.add(openPt, openPt, col, 0.75 + rng() * 0.45, start, dur, bloom, 0.05, rng);
   }
 
-  // outline
-  const nRim = Math.round(46 * quality);
+  // denser dotted rim: the outline that reads as a leaf
+  const nRim = Math.round(70 * quality);
   for (let i = 0; i < nRim; i++) {
-    const u = 0.05 + rng() * 0.95;
-    const v = (rng() < 0.5 ? -1 : 1) * (0.93 + rng() * 0.07);
+    const u = 0.05 + rng() * 0.94;
+    const v = (rng() < 0.5 ? -1 : 1) * (0.92 + rng() * 0.08);
     leafPoint(openPt, u, v, P);
     openPt.applyMatrix4(m);
-    col.copy(cMid).lerp(cLight, 0.5 + rng() * 0.3).multiplyScalar(0.6 + rng() * 0.25);
-    sink.add(openPt, openPt, col, 0.85 + rng() * 0.5, start, dur, bloom, 0.14, rng);
+    col.copy(cMid).lerp(cLight, 0.5 + rng() * 0.35).multiplyScalar(back ? 0.55 : 0.75);
+    sink.add(openPt, openPt, col, 0.85 + rng() * 0.45, start, dur, bloom, 0.16, rng);
   }
 
-  // midrib and side veins
-  const nVein = Math.round(30 * quality);
+  // midrib down the centre
+  const nVein = Math.round(42 * quality);
   for (let i = 0; i < nVein; i++) {
-    const u = 0.05 + (i / nVein) * 0.92;
+    const u = 0.04 + (i / nVein) * 0.94;
     leafPoint(openPt, u, 0, P);
     openPt.applyMatrix4(m);
-    col.copy(cMid).lerp(cLight, 0.5);
-    sink.add(openPt, openPt, col, 0.8 + rng() * 0.4, start, dur, bloom, 0.07, rng);
-  }
-  for (let s = 0; s < 4; s++) {
-    const u0 = 0.2 + s * 0.17;
-    for (let i = 1; i <= 4; i++) {
-      const f = i / 5;
-      leafPoint(openPt, u0 + f * 0.14, (s % 2 === 0 ? 1 : -1) * f * 0.9, P);
-      openPt.applyMatrix4(m);
-      col.copy(cMid).lerp(cLight, 0.45);
-      sink.add(openPt, openPt, col, 0.75 + rng() * 0.3, start, dur, bloom, 0.05, rng);
-    }
+    col.copy(cMid).lerp(cLight, 0.55).multiplyScalar(back ? 0.5 : 0.8);
+    sink.add(openPt, openPt, col, 0.8 + rng() * 0.35, start, dur, bloom, 0.08, rng);
   }
 }
 
@@ -607,7 +609,7 @@ export function buildBouquet(quality = 1) {
     const radial = new THREE.Vector3(to.x, 0, to.z);
     if (radial.lengthSq() < 1e-4) radial.set(0.3, 0, 0.2);
     radial.normalize();
-          const nLeaves = i < 5 ? 3 : 2;
+          const nLeaves = i < 4 ? 1 : 0;
     for (let li = 0; li < nLeaves; li++) {
       const t = 0.44 + li * 0.24 + rng() * 0.08;
       const anchor = new THREE.Vector3(
@@ -637,7 +639,7 @@ export function buildBouquet(quality = 1) {
   });
 
   // 2. a collar of leaves around and between the flowers fills the gaps
-  for (let i = 0; i < 13; i++) {
+  for (let i = 0; i < 4; i++) {
     const a = (i / 13) * Math.PI * 2 + 0.4;
     const r = 0.5 + rng() * 0.28;
     const y = 0.72 + rng() * 0.3;
@@ -764,7 +766,7 @@ export function buildSoloRose(quality = 1.6) {
     scatter: new Float32Array(sink.open),
     colors: new Float32Array(sink.color),
     sizes: new Float32Array(sink.size),
-    starts: new Float32Array(sink.starts),
+    starts: new Float32Array(sink.start),
     durs: new Float32Array(sink.dur),
     blooms: new Float32Array(sink.bloom),
     seeds: new Float32Array(sink.seed),
