@@ -549,7 +549,7 @@ function addLeaf(sink, cfg) {
     let mult = light;
     if (back) mult *= 0.6;
     col.multiplyScalar(mult);
-    sink.add(pt, pt, col, 0.85 + Math.random() * 0.45, start, dur, bloom, 0.06, rng);
+    sink.add(pt, pt, col, 0.95 + Math.random() * 0.45, start, dur, bloom, 0.07, rng);
   }
 
   // rim: slightly denser dots along the edge
@@ -560,8 +560,8 @@ function addLeaf(sink, cfg) {
     const rx = 0.5 * Math.cos(theta);
     const ry = 0.5 * Math.sin(theta) * (1 - Math.abs(rx) * 0.6);
     const rimPt = new THREE.Vector3(rx * size * 20, ry * size * 20, 0).applyMatrix4(m);
-    const rc = cMid.clone().lerp(cLight, 0.5 + Math.random() * 0.35);
-    rc.multiplyScalar(back ? 0.7 : 0.9);
+    const rc = cDark.clone().lerp(cMid, 0.3 + Math.random() * 0.2);
+    rc.multiplyScalar(back ? 0.6 : 0.8);
     sink.add(rimPt, rimPt, rc, 0.9 + Math.random() * 0.45, start, dur, bloom, 0.12, rng);
   }
 
@@ -570,7 +570,7 @@ function addLeaf(sink, cfg) {
   for (let i = 0; i < nVein; i++) {
     const vx = -0.5 + (i / nVein);
     const veinPt = new THREE.Vector3(vx * size * 20, 0, 0).applyMatrix4(m);
-    const vc = cMid.clone().lerp(cLight, 0.55).multiplyScalar(back ? 0.6 : 0.9);
+    const vc = cLight.clone().multiplyScalar(back ? 0.8 : 1.1);
     sink.add(veinPt, veinPt, vc, 0.9 + Math.random() * 0.35, start, dur, bloom, 0.08, rng);
   }
 }
@@ -757,7 +757,7 @@ function flowerAxis(f) {
   return new THREE.Vector3(f.p[0] * 0.3, 0.78, f.p[2] * 0.3 + 0.95).normalize();
 }
 
-const LEAF_PALETTE = ['#1a3a1e', '#2e8a3a', '#8fd870'];
+const LEAF_PALETTE = ['#6aaa4e', '#a0ee60', '#f0ffa0'];
 
 /**
  * Builds every particle of the bouquet.
@@ -790,33 +790,33 @@ export function buildBouquet(quality = 1) {
   // 2b. wrapping paper around the stems, before the roses bloom
   addWrapPaper(sink, { start: 0.0, dur: 0.2, rng, quality });
 
-  // 2c. five leaves on the paper rim, filled ellipses pointing out and down
-  for (let li = 0; li < 5; li++) {
-    const a = (li / 5) * Math.PI * 2 + 0.3 + rng() * 0.2;
-    const r = 0.5 + rng() * 0.08;
-    const y = -0.02 + rng() * 0.06;
+  // 2c. six leaves on the outer edge of the wrap, half above the rim
+  for (let li = 0; li < 6; li++) {
+    const a = (li / 6) * Math.PI * 2 + 0.2 + rng() * 0.15;
+    const r = 0.62 + rng() * 0.05; // outer edge of wrap
+    const y = 0.3 + rng() * 0.08; // above the rim, at flower level
     const origin = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
-    // point out and down at 30-40 degrees
-    const angleDown = (30 + rng() * 10) * Math.PI / 180;
+    // point out and slightly down (15-25 degrees)
+    const angleDown = (15 + rng() * 10) * Math.PI / 180;
     const dir = new THREE.Vector3(Math.cos(a) * Math.cos(angleDown), -Math.sin(angleDown), Math.sin(a) * Math.cos(angleDown)).normalize();
-    // short 3-unit stalk (scaled: 3/20 = 0.15)
-    const stalkN = Math.round(8 * quality);
+    // short stalk
+    const stalkN = Math.round(6 * quality);
     for (let si = 0; si < stalkN; si++) {
-      const sy = y - (si / stalkN) * 0.15;
-      const sr = r * (1 - si / stalkN * 0.2);
+      const sy = y - (si / stalkN) * 0.12;
+      const sr = r * (1 - si / stalkN * 0.15);
       const sp = new THREE.Vector3(Math.cos(a) * sr, sy, Math.sin(a) * sr);
-      const sc = new THREE.Color('#2f8a3a').multiplyScalar(0.6 + rng() * 0.3);
-      sink.add(sp, sp, sc, 0.6 + rng() * 0.3, 0.2 + rng() * 0.08, 0.24, 0, 0.06, rng);
+      const sc = new THREE.Color('#3aaa3a').multiplyScalar(0.7 + rng() * 0.3);
+      sink.add(sp, sp, sc, 0.7 + rng() * 0.3, 0.15 + rng() * 0.05, 0.2, 0, 0.06, rng);
     }
     addLeaf(sink, {
       origin,
       dir,
-      roll: (rng() - 0.5) * 0.3,
-      size: 0.1 + rng() * 0.005, // scale factor: 20 * 0.1 = 2.0 units
-      start: 0.22 + li * 0.03,
-      dur: 0.24,
+      roll: (rng() - 0.5) * 0.2,
+      size: 0.28 + rng() * 0.01, // 5.6 units long, 2.7 units wide
+      start: 0.18 + li * 0.02,
+      dur: 0.22,
       rng,
-      quality: quality * 0.9,
+      quality: quality * 0.95,
       palette: LEAF_PALETTE,
       bloom: 0,
     });
