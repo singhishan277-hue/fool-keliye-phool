@@ -19,6 +19,68 @@ export function mulberry32(seed) {
   };
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Surface sampling helper: takes a BufferGeometry and a count, returns  */
+/* an array of Vector3 positions sampled evenly across its triangles.    */
+/* ------------------------------------------------------------------ */
+function sampleGeometryPoints(geometry, count) {
+  const pos = geometry.attributes.position;
+  const idx = geometry.index;
+  const tris = [];
+  const areas = [];
+  let totalArea = 0;
+
+  const getVertex = (i) => new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i));
+
+  const nTris = idx ? idx.count / 3 : pos.count / 3;
+  for (let t = 0; t < nTris; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3;
+    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    const v0 = getVertex(i0);
+    const v1 = getVertex(i1);
+    const v2 = getVertex(i2);
+    const area = new THREE.Vector3().crossVectors(
+      new THREE.Vector3().subVectors(v1, v0),
+      new THREE.Vector3().subVectors(v2, v0)
+    ).length() * 0.5;
+    if (area < 1e-12) continue;
+    tris.push({ v0, v1, v2 });
+    areas.push(area);
+    totalArea += area;
+  }
+
+  const cum = [];
+  let acc = 0;
+  for (let i = 0; i < areas.length; i++) {
+    acc += areas[i];
+    cum.push(acc);
+  }
+
+  const result = [];
+  for (let s = 0; s < count; s++) {
+    const r = Math.random() * totalArea;
+    let ti = 0;
+    while (ti < cum.length - 1 && r > cum[ti]) ti++;
+    const tri = tris[ti];
+    const u = Math.random();
+    const v = Math.random();
+    const su = Math.sqrt(u);
+    const a = 1 - su;
+    const b = su * (1 - v);
+    const c = su * v;
+    const pt = new THREE.Vector3(
+      tri.v0.x * a + tri.v1.x * b + tri.v2.x * c,
+      tri.v0.y * a + tri.v1.y * b + tri.v2.y * c,
+      tri.v0.z * a + tri.v1.z * b + tri.v2.z * c
+    );
+    result.push(pt);
+  }
+  return result;
+}
+
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 function smoothstep(a, b, x) {
@@ -444,54 +506,72 @@ function addLeaf(sink, cfg) {
   const cMid = new THREE.Color(palette[1]);
   const cLight = new THREE.Color(palette[2]);
   const col = new THREE.Color();
-  const openPt = new THREE.Vector3();
 
-  // 2D ellipse: semi-axes 20 and 9 (scaled by size)
-  const aX = 20 * size;
-  const aZ = 9 * size;
+  // build a leaf mesh: pointed oval from two curved triangles, subdivided
+  const segs = 8;
+  const geo = new THREE.PlaneGeometry(1.0, 0.45, segs, segs / 2);
+  const posAttr = geo.attributes.position;
+  for (let i = 0; i < posAttr.count; i++) {
+    let x = posAttr.getX(i); // -0.5 to 0.5
+    let y = posAttr.getY(i); // -0.225 to 0.225
+    // pointed oval: scale width by (1 - |x|)^0.5
+    const t = Math.abs(x) * 2; // 0 to 1
+    const halfW = 0.5 * Math.pow(1 - t * t, 0.4);
+    y = y * (halfW / 0.225);
+    // bend along mid-vein (slight fold)
+    const fold = 0.06 * Math.abs(y) * (0.3 + 0.7 * (x + 0.5));
+    // store x for vein
+    posAttr.setXYZ(i, x, y + fold, 0);
+  }
+  posAttr.needsUpdate = true;
+  geo.computeVertexNormals();
 
-  // filled ellipse with uniform density (like a rose petal surface)
-  const nIn = Math.round(400 * quality);
-  for (let i = 0; i < nIn; i++) {
-    // random point inside ellipse
-    const theta = rng() * Math.PI * 2;
-    const r = Math.sqrt(rng());
-    const lx = r * aX * Math.cos(theta);
-    const lz = r * aZ * Math.sin(theta);
-    // leaf in local space: x along length, z across
-    openPt.set(lx, 0, lz);
-    // apply matrix (origin, dir, roll, scale=1 since we already scaled)
-    const m = leafMatrix(origin, dir, roll, 1).clone();
-    openPt.applyMatrix4(m);
-    const light = 0.7 + rng() * 0.3;
-    col.copy(cDark).lerp(cMid, 0.3 + 0.4 * rng());
-    col.lerp(cLight, 0.2 * rng());
-    col.multiplyScalar(light);
-    sink.add(openPt, openPt, col, 0.95 + rng() * 0.45, start, dur, bloom, 0.07, rng);
+  // scale by size (size is the scale factor)
+  const scaleMat = new THREE.Matrix4().makeScale(size * 20, size * 20, 1);
+  geo.applyMatrix4(scaleMat);
+
+  // sample points
+  const nSamples = Math.round(800 * quality);
+  const pts = sampleGeometryPoints(geo, nSamples);
+
+  // transform points by leaf matrix (origin, dir, roll)
+  const m = leafMatrix(origin, dir, roll, 1);
+  const back = rng() < 0.4;
+
+  for (let i = 0; i < pts.length; i++) {
+    const pt = pts[i].clone().applyMatrix4(m);
+    const lx = pts[i].x / (size * 20); // -0.5 to 0.5
+    const ly = pts[i].y / (size * 20); // normalized
+    const light = 0.7 + Math.random() * 0.3;
+    col.copy(cDark).lerp(cMid, 0.3 + 0.4 * Math.abs(lx));
+    col.lerp(cLight, 0.2 * Math.pow(Math.abs(ly), 2));
+    col.lerp(cLight, 0.15 * (1 - Math.abs(lx)));
+    let mult = light;
+    if (back) mult *= 0.6;
+    col.multiplyScalar(mult);
+    sink.add(pt, pt, col, 0.85 + Math.random() * 0.45, start, dur, bloom, 0.06, rng);
   }
 
-  // slightly denser rim line
+  // rim: slightly denser dots along the edge
   const nRim = Math.round(100 * quality);
   for (let i = 0; i < nRim; i++) {
     const theta = (i / nRim) * Math.PI * 2;
-    const lx = aX * Math.cos(theta);
-    const lz = aZ * Math.sin(theta);
-    openPt.set(lx, 0, lz);
-    const m = leafMatrix(origin, dir, roll, 1).clone();
-    openPt.applyMatrix4(m);
-    col.copy(cMid).lerp(cLight, 0.5 + rng() * 0.35).multiplyScalar(1.0);
-    sink.add(openPt, openPt, col, 1.0 + rng() * 0.45, start, dur, bloom, 0.16, rng);
+    // approximate rim of pointed oval
+    const rx = 0.5 * Math.cos(theta);
+    const ry = 0.5 * Math.sin(theta) * (1 - Math.abs(rx) * 0.6);
+    const rimPt = new THREE.Vector3(rx * size * 20, ry * size * 20, 0).applyMatrix4(m);
+    const rc = cMid.clone().lerp(cLight, 0.5 + Math.random() * 0.35);
+    rc.multiplyScalar(back ? 0.7 : 0.9);
+    sink.add(rimPt, rimPt, rc, 0.9 + Math.random() * 0.45, start, dur, bloom, 0.12, rng);
   }
 
   // mid-vein: a few dots along the centre
-  const nVein = Math.round(15 * quality);
+  const nVein = Math.round(20 * quality);
   for (let i = 0; i < nVein; i++) {
-    const lx = -aX + (i / nVein) * 2 * aX;
-    openPt.set(lx, 0, 0);
-    const m = leafMatrix(origin, dir, roll, 1).clone();
-    openPt.applyMatrix4(m);
-    col.copy(cMid).lerp(cLight, 0.55).multiplyScalar(0.85);
-    sink.add(openPt, openPt, col, 0.8 + rng() * 0.35, start, dur, bloom, 0.08, rng);
+    const vx = -0.5 + (i / nVein);
+    const veinPt = new THREE.Vector3(vx * size * 20, 0, 0).applyMatrix4(m);
+    const vc = cMid.clone().lerp(cLight, 0.55).multiplyScalar(back ? 0.6 : 0.9);
+    sink.add(veinPt, veinPt, vc, 0.9 + Math.random() * 0.35, start, dur, bloom, 0.08, rng);
   }
 }
 
@@ -503,81 +583,76 @@ function addLeaf(sink, cfg) {
 
 function addWrapPaper(sink, cfg) {
   const { start, dur, rng, quality } = cfg;
-  const cPaper = new THREE.Color('#efe3d8'); // warm cream paper
-  const cBlush = new THREE.Color('#f2d8de'); // faint blush
-  const cEdge = new THREE.Color('#faf0ea'); // brighter paper edge
-  const cCrease = new THREE.Color('#ddd0c8'); // dim crease
   const col = new THREE.Color();
-  const p = new THREE.Vector3();
+  const cPaper = new THREE.Color('#efe3d8'); // warm cream
+  const cBlush = new THREE.Color('#f2d8de');
 
-  // tall cone of paper panels: narrow at the ribbon, wide at the top.
-  const yBot = -1.35;
-  const yTop = 0.0; // 50% of picture height, so roses come out of the paper
-  const rBot = 0.12; // narrower at the ribbon
-  const rTop = 0.55;
-  const rAt = (y) => rBot + (rTop - rBot) * ((y - yBot) / (yTop - yBot));
+  // 3 sheets: each a curved quad strip from narrow ribbon to wide top edge
+  for (let si = 0; si < 3; si++) {
+    const sheetAngle = si * (Math.PI * 2 / 3) + (si === 2 ? 0.15 : 0); // 0, 120, 240 deg
+    const heightOffset = si === 0 ? 0.0 : (si === 1 ? -0.12 : -0.06);
+    const radiusOffset = si === 2 ? 0.05 : 0;
+    const topY = 0.0 + heightOffset; // ~50% picture height
+    const botY = -1.35;
+    const rBot = 0.12 + radiusOffset;
+    const rTop = 0.55 + radiusOffset;
 
-  // 4 flat-ish panels with gaps between them (overlapping sheets)
-  const sheets = [
-    { a0: 2.3, a1: 3.0, yTop: 0.0, yBot: -1.3, notch: 0 }, // back, rises highest
-    { a0: 1.3, a1: 1.95, yTop: -0.18, yBot: -1.3, notch: 0 }, // left
-    { a0: 4.35, a1: 5.0, yTop: -0.18, yBot: -1.3, notch: 0 }, // right
-    { a0: -0.22, a1: 0.22, yTop: -0.45, yBot: -1.3, notch: 1 }, // front, lower, more open
-  ];
+    // build a plane geometry (12 x 8 segments) and bend into a cone segment
+    const segsX = 12;
+    const segsY = 8;
+    const geo = new THREE.PlaneGeometry(1.0, 1.0, segsX, segsY);
 
-  const sampleSheet = (sh) => {
-    // body: even sparse wash over the whole sheet surface, slightly denser near top edge
-    const nBody = Math.round(800 * quality);
-    for (let i = 0; i < nBody; i++) {
-      let phi = sh.a0 + rng() * (sh.a1 - sh.a0);
-      if (sh.notch) {
-        const c = (sh.a0 + sh.a1) / 2;
-        if (Math.abs(phi - c) < 0.2 && rng() < 0.85) continue;
+    // bend: map plane (u,v) to cone segment
+    const posAttr = geo.attributes.position;
+    for (let i = 0; i < posAttr.count; i++) {
+      const u = posAttr.getX(i); // -0.5 to 0.5 (angular)
+      const v = posAttr.getY(i); // -0.5 to 0.5 (vertical, -0.5=bottom)
+      // angular span of this sheet: ~60 degrees (1.05 rad)
+      const span = 1.05;
+      const phi = sheetAngle + u * span;
+      // vertical: v=-0.5 -> bottom, v=0.5 -> top
+      const frac = v + 0.5; // 0 to 1
+      const y = botY + frac * (topY - botY);
+      const r = rBot + frac * (rTop - rBot);
+      // slight outward curve at top (curl away from stems)
+      const curl = frac * frac * 0.08;
+      const rr = r + curl;
+      posAttr.setXYZ(i, Math.cos(phi) * rr, y, Math.sin(phi) * rr);
+    }
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+
+    // sample points on the surface
+    const nSamples = Math.round(800 * quality);
+    const pts = sampleGeometryPoints(geo, nSamples);
+
+    // draw dots
+    for (let i = 0; i < pts.length; i++) {
+      const pt = pts[i];
+      const frac = (pt.y - botY) / (topY - botY);
+      col.copy(cPaper).lerp(cBlush, 0.2 + Math.random() * 0.3);
+      // gradient: brighter near top, darker near ribbon
+      col.multiplyScalar(0.5 + 0.1 * frac + Math.random() * 0.05);
+      // top rim slightly brighter
+      if (frac > 0.92) col.multiplyScalar(1.15);
+      sink.add(pt, pt, col, 1.2 + Math.random() * 0.3, start, dur, 0, 0.06, rng);
+    }
+
+    // creases: 2 per sheet, slightly denser narrow bands
+    for (let ci = 0; ci < 2; ci++) {
+      const creasePhi = sheetAngle + (ci === 0 ? -0.3 : 0.3);
+      const nCrease = Math.round(20 * quality);
+      for (let i = 0; i < nCrease; i++) {
+        const frac = i / nCrease;
+        const y = topY - frac * (topY - botY) * 0.9;
+        const r = rBot + frac * (rTop - rBot);
+        const p = new THREE.Vector3(Math.cos(creasePhi) * r, y, Math.sin(creasePhi) * r);
+        const cc = new THREE.Color('#ddd0c8');
+        cc.multiplyScalar(0.3 + (1 - frac) * 0.05);
+        sink.add(p, p, cc, 0.8 + Math.random() * 0.2, start, dur, 0, 0.05, rng);
       }
-      const y = sh.yBot + rng() * (sh.yTop - sh.yBot);
-      const r = rAt(y) * (0.985 + rng() * 0.03);
-      p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
-
-      // soft gradient: brighter near top rim, darker near ribbon
-      const frac = (y - sh.yBot) / (sh.yTop - sh.yBot);
-      col.copy(cPaper).lerp(cBlush, 0.2 + rng() * 0.3);
-      col.multiplyScalar((0.55 + 0.05 * frac) + rng() * 0.05); // about 1/2 brightness, uniform
-      sink.add(p, p, col, 1.3 + rng() * 0.3, start, dur, 0, 0.06, rng);
     }
-
-    // top edge: an open, slightly curved line of dots, brightest at the edge
-    const nEdge = Math.round((sh.notch ? 90 : 70) * quality);
-    for (let i = 0; i < nEdge; i++) {
-      const frac = 0.12 + (i / nEdge) * 0.76;
-      let phi = sh.a0 + frac * (sh.a1 - sh.a0) + (rng() - 0.5) * 0.05;
-      if (sh.notch && Math.abs(phi - (sh.a0 + sh.a1) / 2) < 0.2 && rng() < 0.7) continue;
-      const curve = Math.sin((phi - sh.a0) / (sh.a1 - sh.a0) * Math.PI) * 0.06;
-      const y = sh.yTop + curve + (rng() - 0.5) * 0.02;
-      const r = rAt(y) * (0.995 + rng() * 0.01);
-      p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
-      col.copy(cEdge).multiplyScalar(0.58 + rng() * 0.08); // rim same as body
-      sink.add(p, p, col, 1.0 + rng() * 0.3, start, dur, 0, 0.06, rng);
-    }
-
-    // creases: at most 2 per sheet, slightly denser narrow bands, same cream colour (not bright lines)
-    const nCreases = sh.notch ? 1 : 2;
-    for (let f = 0; f < nCreases; f++) {
-      const phi = sh.a0 + (f + 0.6) * ((sh.a1 - sh.a0) / (nCreases + 1.2)) + (rng() - 0.5) * 0.08;
-      const nLine = Math.round(12 * quality);
-      for (let i = 0; i < nLine; i++) {
-        const frac = i / nLine;
-        const y = sh.yTop - frac * (sh.yTop - sh.yBot) * 0.85;
-        const r = rAt(y) * (0.998 + (rng() - 0.5) * 0.004);
-        p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
-        col.copy(cCrease).multiplyScalar(0.3 + (1 - frac) * 0.05); // very dim crease
-        sink.add(p, p, col, 0.7 + rng() * 0.2, start, dur, 0, 0.05, rng);
-      }
-    }
-  };
-
-  sheets.forEach(sampleSheet);
-
-  // no seams (removed to avoid wireframe look)
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -682,7 +757,7 @@ function flowerAxis(f) {
   return new THREE.Vector3(f.p[0] * 0.3, 0.78, f.p[2] * 0.3 + 0.95).normalize();
 }
 
-const LEAF_PALETTE = ['#0b220e', '#1e6a2a', '#6ccb70'];
+const LEAF_PALETTE = ['#1a3a1e', '#2e8a3a', '#8fd870'];
 
 /**
  * Builds every particle of the bouquet.
@@ -737,7 +812,7 @@ export function buildBouquet(quality = 1) {
       origin,
       dir,
       roll: (rng() - 0.5) * 0.3,
-      size: 0.06 + rng() * 0.005, // scale factor: 20 * 0.06 = 1.2 units
+      size: 0.1 + rng() * 0.005, // scale factor: 20 * 0.1 = 2.0 units
       start: 0.22 + li * 0.03,
       dur: 0.24,
       rng,
