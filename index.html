@@ -88,6 +88,60 @@
         text-align: center;
         padding: 2rem;
       }
+      #entry {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        background: #000;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        opacity: 0;
+        animation: entryFadeIn 0.6s ease forwards;
+        pointer-events: auto;
+        cursor: pointer;
+      }
+      #entry.hiding {
+        animation: none;
+        opacity: 0;
+        transition: opacity 0.4s ease;
+        pointer-events: none;
+      }
+      @keyframes entryFadeIn {
+        to { opacity: 1; }
+      }
+      #entry-title {
+        font-size: clamp(18px, 4vw, 26px);
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: #fbe9ee;
+        text-shadow: 0 0 16px rgba(255, 130, 160, 0.6), 0 0 44px rgba(255, 60, 110, 0.4);
+      }
+      #entry-hint {
+        font-size: clamp(12px, 2.6vw, 15px);
+        letter-spacing: 0.12em;
+        color: rgba(251, 233, 238, 0.6);
+      }
+      #sound-toggle {
+        position: fixed;
+        top: calc(env(safe-area-inset-top, 0px) + 12px);
+        right: calc(env(safe-area-inset-right, 0px) + 12px);
+        z-index: 25;
+        width: 30px;
+        height: 30px;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: transparent;
+        border: none;
+        cursor: pointer;
+        opacity: 0.55;
+        padding: 0;
+      }
+      #sound-toggle:hover { opacity: 0.85; }
+      #sound-toggle svg { width: 18px; height: 18px; }
     </style>
     <script type="importmap">
       {
@@ -103,6 +157,18 @@
     <div id="vignette"></div>
     <h1 id="title">Send Them 💗</h1>
     <div id="fallback">This experience needs WebGL.</div>
+    <audio id="bgm" src="assets/snowman.mp3" loop preload="auto"></audio>
+    <div id="entry">
+      <div id="entry-title">SEND THEM 💗</div>
+      <div id="entry-hint">tap to open your bouquet</div>
+    </div>
+    <button id="sound-toggle" aria-label="Toggle sound">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#e8d8c8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 5 L6 9 H3 v6 h3 l5 4 z" />
+        <path d="M15.5 8.5 a4.5 4.5 0 0 1 0 7" />
+        <path d="M18 6 a7.5 7.5 0 0 1 0 12" />
+      </svg>
+    </button>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>

@@ -431,7 +431,81 @@ function frame(now) {
 }
 
 resize();
-frame();
+
+/* ------------------------------------------------------------------ */
+/* entry screen + background music                                     */
+/* ------------------------------------------------------------------ */
+
+const audio = document.getElementById('bgm');
+const entry = document.getElementById('entry');
+const soundToggle = document.getElementById('sound-toggle');
+let started = false;
+let muted = false;
+let rafId = 0;
+
+const speakerOn = `<svg viewBox="0 0 24 24" fill="none" stroke="#e8d8c8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 L6 9 H3 v6 h3 l5 4 z" /><path d="M15.5 8.5 a4.5 4.5 0 0 1 0 7" /><path d="M18 6 a7.5 7.5 0 0 1 0 12" /></svg>`;
+const speakerOff = `<svg viewBox="0 0 24 24" fill="none" stroke="#e8d8c8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 L6 9 H3 v6 h3 l5 4 z" /><line x1="16" y1="9" x2="21" y2="15" /><line x1="21" y1="9" x2="16" y2="15" /></svg>`;
+
+function startExperience() {
+  if (started) return;
+  started = true;
+
+  // start music (silent if the file is missing)
+  if (audio) {
+    audio.onerror = function () { /* keep silent */ };
+    try {
+      audio.volume = 0;
+      const p = audio.play();
+      if (p && typeof p.then === 'function') {
+        p.catch(function () { /* ignore */ });
+      }
+    } catch (e) { /* ignore */ }
+    // fade volume 0 -> 0.55 over 0.8 s
+    const fadeStart = performance.now();
+    const fadeDur = 0.8;
+    const target = 0.55;
+    function fadeVol(now) {
+      if (!started) return;
+      const elapsed = (now - fadeStart) / 1000;
+      const v = Math.min(1, elapsed / fadeDur) * target;
+      if (!muted) audio.volume = v;
+      if (elapsed < fadeDur) requestAnimationFrame(fadeVol);
+      else if (!muted) audio.volume = target;
+    }
+    requestAnimationFrame(fadeVol);
+  }
+
+  // hide entry overlay
+  if (entry) {
+    entry.classList.add('hiding');
+    setTimeout(function () { entry.style.display = 'none'; }, 420);
+  }
+  // show sound toggle
+  if (soundToggle) soundToggle.style.display = 'flex';
+
+  // start animation loop
+  clock.last = performance.now();
+  frame();
+}
+
+if (entry) {
+  entry.addEventListener('click', startExperience);
+}
+window.addEventListener('keydown', function () {
+  if (!started) startExperience();
+}, { once: true });
+
+if (soundToggle) {
+  soundToggle.addEventListener('click', function (e) {
+    e.stopPropagation();
+    muted = !muted;
+    if (audio) audio.muted = muted;
+    soundToggle.innerHTML = muted ? speakerOff : speakerOn;
+    if (!muted && audio) audio.volume = 0.55;
+  });
+}
+
+// keep frame() from auto-starting: only define, do not call here
 
 /* ------------------------------------------------------------------ */
 /* cleanup                                                             */
