@@ -440,54 +440,57 @@ function leafNormal(out, u, v, P) {
 
 function addLeaf(sink, cfg) {
   const { origin, dir, roll, size, start, dur, rng, quality, palette, bloom } = cfg;
-  const P = { len: 1, width: 0.46, sag: 0.14, fold: 0.1 };
-  const m = leafMatrix(origin, dir, roll, size).clone();
-  const nMat = new THREE.Matrix3().getNormalMatrix(m);
-
   const cDark = new THREE.Color(palette[0]);
   const cMid = new THREE.Color(palette[1]);
   const cLight = new THREE.Color(palette[2]);
   const col = new THREE.Color();
   const openPt = new THREE.Vector3();
 
-  // a few leaves are darker on the back
-  const back = rng() < 0.35;
+  // 2D ellipse: semi-axes 20 and 9 (scaled by size)
+  const aX = 20 * size;
+  const aZ = 9 * size;
 
-  const nIn = Math.round(170 * quality);
+  // filled ellipse with uniform density (like a rose petal surface)
+  const nIn = Math.round(400 * quality);
   for (let i = 0; i < nIn; i++) {
-    const u = 0.04 + Math.pow(rng(), 0.8) * 0.94;
-    const v = (rng() * 2 - 1) * 0.94;
-    leafPoint(openPt, u, v, P);
-    leafNormal(_nrm, u, v, P).applyMatrix3(nMat).normalize();
-    const light = shadeNormal(_nrm, 0.9);
+    // random point inside ellipse
+    const theta = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng());
+    const lx = r * aX * Math.cos(theta);
+    const lz = r * aZ * Math.sin(theta);
+    // leaf in local space: x along length, z across
+    openPt.set(lx, 0, lz);
+    // apply matrix (origin, dir, roll, scale=1 since we already scaled)
+    const m = leafMatrix(origin, dir, roll, 1).clone();
     openPt.applyMatrix4(m);
-    col.copy(cDark).lerp(cMid, 0.3 + 0.55 * Math.pow(u, 0.7));
-    col.lerp(cLight, 0.35 * Math.pow(Math.abs(v), 2.6) * u);
-    col.lerp(cLight, _light.rim * 0.3);
-    let mult = (0.3 + 0.62 * light.diffuse) * (0.9 + rng() * 0.2);
-    if (back) mult *= 0.62;
-    col.multiplyScalar(mult);
-    sink.add(openPt, openPt, col, 0.75 + rng() * 0.45, start, dur, bloom, 0.05, rng);
+    const light = 0.7 + rng() * 0.3;
+    col.copy(cDark).lerp(cMid, 0.3 + 0.4 * rng());
+    col.lerp(cLight, 0.2 * rng());
+    col.multiplyScalar(light);
+    sink.add(openPt, openPt, col, 0.95 + rng() * 0.45, start, dur, bloom, 0.07, rng);
   }
 
-  // denser dotted rim: the outline that reads as a leaf
-  const nRim = Math.round(90 * quality);
+  // slightly denser rim line
+  const nRim = Math.round(100 * quality);
   for (let i = 0; i < nRim; i++) {
-    const u = 0.05 + rng() * 0.94;
-    const v = (rng() < 0.5 ? -1 : 1) * (0.92 + rng() * 0.08);
-    leafPoint(openPt, u, v, P);
+    const theta = (i / nRim) * Math.PI * 2;
+    const lx = aX * Math.cos(theta);
+    const lz = aZ * Math.sin(theta);
+    openPt.set(lx, 0, lz);
+    const m = leafMatrix(origin, dir, roll, 1).clone();
     openPt.applyMatrix4(m);
-    col.copy(cMid).lerp(cLight, 0.5 + rng() * 0.35).multiplyScalar(back ? 0.55 : 0.75);
-    sink.add(openPt, openPt, col, 0.85 + rng() * 0.45, start, dur, bloom, 0.16, rng);
+    col.copy(cMid).lerp(cLight, 0.5 + rng() * 0.35).multiplyScalar(1.0);
+    sink.add(openPt, openPt, col, 1.0 + rng() * 0.45, start, dur, bloom, 0.16, rng);
   }
 
-  // midrib down the centre
-  const nVein = Math.round(42 * quality);
+  // mid-vein: a few dots along the centre
+  const nVein = Math.round(15 * quality);
   for (let i = 0; i < nVein; i++) {
-    const u = 0.04 + (i / nVein) * 0.94;
-    leafPoint(openPt, u, 0, P);
+    const lx = -aX + (i / nVein) * 2 * aX;
+    openPt.set(lx, 0, 0);
+    const m = leafMatrix(origin, dir, roll, 1).clone();
     openPt.applyMatrix4(m);
-    col.copy(cMid).lerp(cLight, 0.55).multiplyScalar(back ? 0.5 : 0.8);
+    col.copy(cMid).lerp(cLight, 0.55).multiplyScalar(0.85);
     sink.add(openPt, openPt, col, 0.8 + rng() * 0.35, start, dur, bloom, 0.08, rng);
   }
 }
@@ -508,25 +511,23 @@ function addWrapPaper(sink, cfg) {
   const p = new THREE.Vector3();
 
   // tall cone of paper panels: narrow at the ribbon, wide at the top.
-  // panels are narrow arcs with gaps between them, so it reads as wrapped
-  // paper sheets, not a solid pot.
   const yBot = -1.35;
-  const yTop = -0.15;
-  const rBot = 0.18;
-  const rTop = 0.62;
+  const yTop = 0.0; // 50% of picture height, so roses come out of the paper
+  const rBot = 0.12; // narrower at the ribbon
+  const rTop = 0.55;
   const rAt = (y) => rBot + (rTop - rBot) * ((y - yBot) / (yTop - yBot));
 
-  // 4 flat-ish panels with gaps between them
+  // 4 flat-ish panels with gaps between them (overlapping sheets)
   const sheets = [
-    { a0: 2.3, a1: 3.0, yTop: -0.05, yBot: -1.3, notch: 0 }, // back, rises highest
-    { a0: 1.3, a1: 1.95, yTop: -0.22, yBot: -1.3, notch: 0 }, // left
-    { a0: 4.35, a1: 5.0, yTop: -0.22, yBot: -1.3, notch: 0 }, // right
-    { a0: -0.22, a1: 0.22, yTop: -0.5, yBot: -1.3, notch: 1 }, // front, lower, more open
+    { a0: 2.3, a1: 3.0, yTop: 0.0, yBot: -1.3, notch: 0 }, // back, rises highest
+    { a0: 1.3, a1: 1.95, yTop: -0.18, yBot: -1.3, notch: 0 }, // left
+    { a0: 4.35, a1: 5.0, yTop: -0.18, yBot: -1.3, notch: 0 }, // right
+    { a0: -0.22, a1: 0.22, yTop: -0.45, yBot: -1.3, notch: 1 }, // front, lower, more open
   ];
 
   const sampleSheet = (sh) => {
-    // body: dim paper dust, denser toward the bottom
-    const nBody = Math.round(250 * quality);
+    // body: even sparse wash over the whole sheet surface, slightly denser near top edge
+    const nBody = Math.round(800 * quality);
     for (let i = 0; i < nBody; i++) {
       let phi = sh.a0 + rng() * (sh.a1 - sh.a0);
       if (sh.notch) {
@@ -537,16 +538,16 @@ function addWrapPaper(sink, cfg) {
       const r = rAt(y) * (0.985 + rng() * 0.03);
       p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
 
-      col.copy(cPaper).lerp(cBlush, 0.25 + rng() * 0.35);
-      col.multiplyScalar(0.65 + rng() * 0.15); // visible but dimmer than roses
-      sink.add(p, p, col, 0.9 + rng() * 0.4, start, dur, 0, 0.04, rng);
+      // soft gradient: brighter near top rim, darker near ribbon
+      const frac = (y - sh.yBot) / (sh.yTop - sh.yBot);
+      col.copy(cPaper).lerp(cBlush, 0.2 + rng() * 0.3);
+      col.multiplyScalar((0.55 + 0.05 * frac) + rng() * 0.05); // about 1/2 brightness, uniform
+      sink.add(p, p, col, 1.3 + rng() * 0.3, start, dur, 0, 0.06, rng);
     }
 
     // top edge: an open, slightly curved line of dots, brightest at the edge
     const nEdge = Math.round((sh.notch ? 90 : 70) * quality);
     for (let i = 0; i < nEdge; i++) {
-      // only the central part of each sheet top, so sheet tops read as
-      // separate curved lines with gaps between them
       const frac = 0.12 + (i / nEdge) * 0.76;
       let phi = sh.a0 + frac * (sh.a1 - sh.a0) + (rng() - 0.5) * 0.05;
       if (sh.notch && Math.abs(phi - (sh.a0 + sh.a1) / 2) < 0.2 && rng() < 0.7) continue;
@@ -554,40 +555,29 @@ function addWrapPaper(sink, cfg) {
       const y = sh.yTop + curve + (rng() - 0.5) * 0.02;
       const r = rAt(y) * (0.995 + rng() * 0.01);
       p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
-      col.copy(cEdge).multiplyScalar(1.0 + rng() * 0.2);
-      sink.add(p, p, col, 1.05 + rng() * 0.4, start, dur, 0, 0.1, rng);
+      col.copy(cEdge).multiplyScalar(0.58 + rng() * 0.08); // rim same as body
+      sink.add(p, p, col, 1.0 + rng() * 0.3, start, dur, 0, 0.06, rng);
     }
 
-    // creases: straight vertical lines running down the sheet
+    // creases: at most 2 per sheet, slightly denser narrow bands, same cream colour (not bright lines)
     const nCreases = sh.notch ? 1 : 2;
     for (let f = 0; f < nCreases; f++) {
       const phi = sh.a0 + (f + 0.6) * ((sh.a1 - sh.a0) / (nCreases + 1.2)) + (rng() - 0.5) * 0.08;
-      const nLine = Math.round(50 * quality);
+      const nLine = Math.round(12 * quality);
       for (let i = 0; i < nLine; i++) {
         const frac = i / nLine;
         const y = sh.yTop - frac * (sh.yTop - sh.yBot) * 0.85;
         const r = rAt(y) * (0.998 + (rng() - 0.5) * 0.004);
         p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
-        col.copy(cCrease).multiplyScalar(0.75 + (1 - frac) * 0.15);
-        sink.add(p, p, col, 0.85 + rng() * 0.3, start, dur, 0, 0.05, rng);
+        col.copy(cCrease).multiplyScalar(0.3 + (1 - frac) * 0.05); // very dim crease
+        sink.add(p, p, col, 0.7 + rng() * 0.2, start, dur, 0, 0.05, rng);
       }
     }
   };
 
   sheets.forEach(sampleSheet);
 
-  // overlaps: sparse dim dots where sheets cross
-  const seams = [2.3, 3.0, 1.3, 1.95, 4.35, 5.0];
-  seams.forEach((phi) => {
-    const n = Math.round(12 * quality);
-    for (let i = 0; i < n; i++) {
-      const y = yBot + rng() * (yTop - yBot);
-      const r = rAt(y) * 1.005;
-      p.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
-      col.copy(cPaper).multiplyScalar(0.5 + rng() * 0.1);
-      sink.add(p, p, col, 1.0 + rng() * 0.3, start, dur, 0, 0.04, rng);
-    }
-  });
+  // no seams (removed to avoid wireframe look)
 }
 
 /* ------------------------------------------------------------------ */
@@ -725,18 +715,20 @@ export function buildBouquet(quality = 1) {
   // 2b. wrapping paper around the stems, before the roses bloom
   addWrapPaper(sink, { start: 0.0, dur: 0.2, rng, quality });
 
-  // 2c. five leaves on the paper rim, angled outward and slightly down
+  // 2c. five leaves on the paper rim, filled ellipses pointing out and down
   for (let li = 0; li < 5; li++) {
     const a = (li / 5) * Math.PI * 2 + 0.3 + rng() * 0.2;
-    const r = 0.55 + rng() * 0.1;
-    const y = -0.02 + rng() * 0.08;
+    const r = 0.5 + rng() * 0.08;
+    const y = -0.02 + rng() * 0.06;
     const origin = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
-    const dir = new THREE.Vector3(Math.cos(a), -0.25 - rng() * 0.15, Math.sin(a)).normalize();
-    // short stalk
-    const stalkN = Math.round(12 * quality);
+    // point out and down at 30-40 degrees
+    const angleDown = (30 + rng() * 10) * Math.PI / 180;
+    const dir = new THREE.Vector3(Math.cos(a) * Math.cos(angleDown), -Math.sin(angleDown), Math.sin(a) * Math.cos(angleDown)).normalize();
+    // short 3-unit stalk (scaled: 3/20 = 0.15)
+    const stalkN = Math.round(8 * quality);
     for (let si = 0; si < stalkN; si++) {
-      const sy = y - (si / stalkN) * 0.18;
-      const sr = r * (1 - si / stalkN * 0.3);
+      const sy = y - (si / stalkN) * 0.15;
+      const sr = r * (1 - si / stalkN * 0.2);
       const sp = new THREE.Vector3(Math.cos(a) * sr, sy, Math.sin(a) * sr);
       const sc = new THREE.Color('#2f8a3a').multiplyScalar(0.6 + rng() * 0.3);
       sink.add(sp, sp, sc, 0.6 + rng() * 0.3, 0.2 + rng() * 0.08, 0.24, 0, 0.06, rng);
@@ -744,8 +736,8 @@ export function buildBouquet(quality = 1) {
     addLeaf(sink, {
       origin,
       dir,
-      roll: (rng() - 0.5) * 0.6,
-      size: 0.55 + rng() * 0.15,
+      roll: (rng() - 0.5) * 0.3,
+      size: 0.06 + rng() * 0.005, // scale factor: 20 * 0.06 = 1.2 units
       start: 0.22 + li * 0.03,
       dur: 0.24,
       rng,
